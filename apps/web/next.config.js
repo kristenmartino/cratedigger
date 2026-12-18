@@ -6,6 +6,16 @@ const nextConfig = {
     // Cover art comes from Bandcamp, Discogs, MusicBrainz, label sites — diverse CDNs.
     remotePatterns: [{ protocol: "https", hostname: "**" }],
   },
+  async redirects() {
+    // The production Clerk instance serves only the custom domain.
+    // Leave Vercel cron, API requests and preview deployments alone.
+    return [{
+      source: "/:path((?!api/|_next/|__clerk/).*)",
+      has: [{ type: "host", value: "cratedigger-web\\.vercel\\.app" }],
+      destination: "https://cratedigger.kristenmartino.ai/:path",
+      permanent: false,
+    }];
+  },
   async headers() {
     const csp = [
       "default-src 'self'",

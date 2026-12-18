@@ -89,12 +89,13 @@ export default async function HomePage() {
       </p>
 
       <p className="mt-12 font-mono text-[10px] uppercase tracking-[0.28em] text-coral">
-        — Issue 04 · Sunday, 10 May 2026 —
+        {signedIn ? 'Your first issue' : 'Personalized music picks'}
       </p>
 
       <p className="mt-6 max-w-xl font-body text-[15px] leading-relaxed text-ink-soft italic">
-        The first issue is being prepared. Sign in to subscribe and be among
-        the first to receive Crate Digger when it ships.
+        {signedIn
+          ? "Your first issue will appear here when it’s ready."
+          : "Sign in to choose your favorite sounds and set up your weekly digest."}
       </p>
 
       {signedIn && (
