@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   const pipelineKey = process.env.PIPELINE_API_KEY;
   if (!pipelineKey) {
     return NextResponse.json(
-      { error: "Server misconfigured" },
+      { error: "Playlist import is unavailable. Enter artists below." },
       { status: 500 },
     );
   }
@@ -63,11 +63,11 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({ playlist_url: parsed.data.playlist_url }),
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      return NextResponse.json(
-        { error: text || `Agent returned ${res.status}` },
-        { status: res.status },
-      );
+      const invalid = res.status === 400 || res.status === 422;
+      const error = invalid
+        ? "Enter a Spotify playlist link, URI or 22-character playlist ID."
+        : "Playlist import is temporarily unavailable. Try again later or enter artists below.";
+      return NextResponse.json({ error }, { status: invalid ? 400 : 502 });
     }
     const payload = (await res.json()) as {
       playlist_id: string;
@@ -76,6 +76,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(payload);
   } catch (e) {
     console.error("parse-playlist proxy error:", e);
-    return NextResponse.json({ error: "Agent unreachable" }, { status: 502 });
+    return NextResponse.json({ error: "Playlist import is unavailable. Enter artists below." }, { status: 502 });
   }
 }

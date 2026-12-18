@@ -24,12 +24,11 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@cratedigger/db";
 
+import { MAX_ARTISTS, MIN_ARTISTS, MIN_TAGS, uniqueNames } from "../../../lib/taste";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MIN_ARTISTS = 10;
-const MAX_ARTISTS = 50;
-const MIN_TAGS = 3;
 // Loose upper bound — the client cap matches the chip vocabulary
 // (currently ~50). Picking every available genre is allowed.
 const MAX_TAGS = 60;
@@ -37,12 +36,14 @@ const MAX_TAGS = 60;
 const OnboardingSchema = z.object({
   artists: z
     .array(z.string().trim().min(1).max(120))
-    .min(MIN_ARTISTS)
-    .max(MAX_ARTISTS),
+    .max(MAX_ARTISTS)
+    .transform(uniqueNames)
+    .refine(a => a.length >= MIN_ARTISTS, "Add at least 10 distinct artists."),
   tags: z
     .array(z.string().trim().min(1).max(40))
-    .min(MIN_TAGS)
-    .max(MAX_TAGS),
+    .max(MAX_TAGS)
+    .transform(uniqueNames)
+    .refine(t => t.length >= MIN_TAGS, "Pick at least 3 different genres."),
 });
 
 const AGENT_URL = process.env.AGENT_URL ?? "http://localhost:8001";

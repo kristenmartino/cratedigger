@@ -69,8 +69,7 @@ function OnboardingShell() {
           adjacent music worth your time.
         </p>
         <p>
-          Then pick the genres that feel honest. You can refine all of this
-          later.
+          Pick at least three genres. You can review the list before saving.
         </p>
       </div>
 

@@ -49,7 +49,7 @@ token to read the playlist's tracks and pre-fills the artists textarea
 with up to 50 unique artists (preserving playlist order — head-of-list
 artists usually encode taste priority).
 
-Works for any public playlist; private playlists return empty (the user
+Use a public, listener-created playlist available in the US. Spotify editorial and private playlists may return no artists (the user
 falls back to manual entry). Requires `SPOTIFY_CLIENT_ID` and
 `SPOTIFY_CLIENT_SECRET` set on Railway — same credentials we already use
 for catalog search in the metadata enrichment pipeline.

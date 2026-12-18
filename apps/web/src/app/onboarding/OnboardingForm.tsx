@@ -5,7 +5,7 @@
  *
  * Two inputs:
  *   - Artists: textarea, one per line (10-50 required)
- *   - Tags: multi-select chips from a fixed list (3-12 required)
+ *   - Tags: multi-select chips from a fixed list (at least 3 required)
  *
  * On submit, POST to /api/onboarding which persists the seed and kicks
  * off the agent's centroid build. On success, route to /onboarding/done.
@@ -17,9 +17,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-const MIN_ARTISTS = 10;
-const MAX_ARTISTS = 50;
-const MIN_TAGS = 3;
+import { MAX_ARTISTS, MIN_ARTISTS, MIN_TAGS, mergeArtists, uniqueNames } from "../../lib/taste";
 
 // Curated chip vocabulary. Tags here MUST match what the scoring layer
 // boosts on — tags from sources' genre_affinity and LLM-extracted blurbs
@@ -103,10 +101,12 @@ export function OnboardingForm() {
   const [playlistStatus, setPlaylistStatus] = useState<string | null>(null);
   const [playlistLoading, setPlaylistLoading] = useState(false);
 
-  const artists = artistsText
+  const lines = artistsText
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
+
+  const artists = uniqueNames(lines);
 
   const importFromPlaylist = async () => {
     if (!playlistUrl.trim()) {
@@ -132,26 +132,16 @@ export function OnboardingForm() {
       const fetched = body.artists ?? [];
       if (fetched.length === 0) {
         setPlaylistStatus(
-          "No artists found — playlist may be private or empty.",
+          "No artists available. Try a public playlist created by a listener, or enter artists below.",
         );
         return;
       }
-      // Merge into textarea — existing manual entries stay, new ones append
-      // (de-duped, case-insensitive). User can still edit the textarea
-      // afterward to remove or reorder.
-      const existing = new Set(
-        artists.map((a) => a.toLowerCase()),
-      );
-      const merged = [...artists];
-      for (const a of fetched) {
-        if (!existing.has(a.toLowerCase())) {
-          merged.push(a);
-          existing.add(a.toLowerCase());
-        }
-      }
-      setArtistsText(merged.join("\n"));
+      const { result, added, skipped } = mergeArtists(artists, fetched);
+      setArtistsText(result.join("\n"));
+      setError(null);
       setPlaylistStatus(
-        `Added ${fetched.filter((a) => !artists.some((b) => b.toLowerCase() === a.toLowerCase())).length} artists from the playlist.`,
+        `Added ${added} ${added === 1 ? "artist" : "artists"} from the playlist.` +
+        (skipped ? ` Skipped ${skipped} to stay within the 50-artist limit.` : ""),
       );
     } catch (e) {
       setPlaylistStatus(e instanceof Error ? e.message : "Network error");
@@ -161,6 +151,7 @@ export function OnboardingForm() {
   };
 
   const toggleTag = (tag: string) => {
+    setError(null);
     setTags((prev) => {
       const next = new Set(prev);
       if (next.has(tag)) {
@@ -239,28 +230,29 @@ export function OnboardingForm() {
           Have a playlist? Paste it.
         </label>
         <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-soft">
-          Optional · Spotify public playlist URL
+          Optional · Public Spotify playlist link, URI or ID
         </p>
         <div className="mt-3 flex flex-col sm:flex-row gap-2">
           <input
             id="playlist"
-            type="url"
+            type="text"
+            disabled={playlistLoading || pending}
             value={playlistUrl}
-            onChange={(e) => setPlaylistUrl(e.target.value)}
+            onChange={(e) => { setPlaylistUrl(e.target.value); setPlaylistStatus(null); }}
             placeholder="https://open.spotify.com/playlist/…"
             className="flex-1 rounded border border-ink/20 bg-paper px-3 py-2 font-body text-[15px] text-ink focus:border-coral focus:outline-none"
           />
           <button
             type="button"
             onClick={importFromPlaylist}
-            disabled={playlistLoading}
+            disabled={playlistLoading || pending}
             className="px-4 py-2 rounded-full border border-ink text-ink font-mono text-[11px] uppercase tracking-[0.18em] disabled:opacity-50 hover:bg-ink hover:text-paper transition-colors"
           >
             {playlistLoading ? "Loading…" : "Import artists"}
           </button>
         </div>
         {playlistStatus && (
-          <p className="mt-2 font-body italic text-[13px] text-ink-soft">
+          <p role="status" className="mt-2 font-body italic text-[13px] text-ink-soft">
             {playlistStatus}
           </p>
         )}
@@ -283,7 +275,8 @@ export function OnboardingForm() {
               : "text-ink-soft")
           }
         >
-          One per line · {artists.length}/{MAX_ARTISTS}
+          One per line · {artists.length}/{MAX_ARTISTS} unique
+          {lines.length > artists.length && " · duplicates ignored"}
           {artists.length < MIN_ARTISTS &&
             artists.length > 0 &&
             ` · need ${MIN_ARTISTS - artists.length} more`}
@@ -293,7 +286,8 @@ export function OnboardingForm() {
           name="artists"
           rows={12}
           value={artistsText}
-          onChange={(e) => setArtistsText(e.target.value)}
+          disabled={playlistLoading || pending}
+          onChange={(e) => { setArtistsText(e.target.value); setError(null); setPlaylistStatus(null); }}
           className="mt-3 w-full rounded border border-ink/20 bg-paper px-3 py-2 font-body text-[15px] leading-relaxed text-ink focus:border-coral focus:outline-none"
           placeholder={"Burial\nFour Tet\nBuilt to Spill\n..."}
         />
@@ -326,7 +320,8 @@ export function OnboardingForm() {
                 type="button"
                 key={tag}
                 onClick={() => toggleTag(tag)}
-                disabled={atCap}
+                aria-pressed={on}
+                disabled={atCap || pending}
                 className={
                   "px-3 py-1.5 rounded-full text-[13px] font-body border transition-colors " +
                   (on
@@ -344,19 +339,19 @@ export function OnboardingForm() {
       </div>
 
       {error && (
-        <p className="font-body text-[14px] text-coral italic">{error}</p>
+        <p role="alert" className="font-body text-[14px] text-coral italic">{error}</p>
       )}
 
       <div className="flex items-center gap-4">
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || playlistLoading}
           className="px-6 py-2.5 rounded-full bg-ink text-paper font-mono text-[12px] uppercase tracking-[0.18em] disabled:opacity-50"
         >
           {pending ? "Saving…" : "Set my taste"}
         </button>
         <span className="font-body italic text-[13px] text-ink-soft">
-          You can edit any of this later.
+          Saving sets up your weekly email digest.
         </span>
       </div>
     </form>

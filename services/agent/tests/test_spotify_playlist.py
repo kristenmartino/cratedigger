@@ -217,3 +217,25 @@ def test_fetch_returns_empty_when_credentials_unset(monkeypatch):
 
     result = asyncio.run(fetch_playlist_artists("37i9dQZF1DXcBWIGoYBM5M"))
     assert result == []
+
+
+def test_current_items_endpoint_and_legacy_track_shape(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from agent.sources import spotify_playlist as module
+
+    session = MagicMock()
+    http = session.return_value.__aenter__.return_value
+    response = MagicMock(status_code=200)
+    response.json.return_value = {"items": [
+        {"item": {"artists": [{"name": "One"}, {"name": "Two"}]}},
+        {"track": {"artists": [{"name": "ONE"}, {"name": "Three"}]}},
+        {"item": None},
+    ]}
+    http.get = AsyncMock(return_value=response)
+    monkeypatch.setattr(module, "AsyncSession", session)
+    monkeypatch.setattr(module, "_spotify_token", AsyncMock(return_value="local-fixture"))
+    result = asyncio.run(fetch_playlist_artists("3cEYpjA9oz9GiPac4AsH4n"))
+    assert result == ["One", "Two", "Three"]
+    assert http.get.await_args.args[0].endswith("/playlists/3cEYpjA9oz9GiPac4AsH4n/items")
+    assert http.get.await_args.kwargs["params"]["market"] == "US"

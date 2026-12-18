@@ -24,7 +24,7 @@ import re
 from typing import Any
 
 from agent.config import settings
-from agent.sources._http import IMPERSONATE, AsyncSession
+from agent.sources._http import AsyncSession
 from agent.sources.metadata import SPOTIFY_API_BASE, _spotify_token
 
 logger = logging.getLogger("cratedigger-agent.spotify_playlist")
@@ -97,7 +97,7 @@ def extract_artists_from_tracks(payload: dict[str, Any]) -> list[str]:
     out: list[str] = []
     items = payload.get("items") or payload.get("tracks", {}).get("items") or []
     for item in items:
-        track = (item or {}).get("track") or {}
+        track = (item or {}).get("item") or (item or {}).get("track") or {}
         for artist in track.get("artists") or []:
             name = (artist.get("name") or "").strip()
             if not name:
@@ -113,7 +113,7 @@ def extract_artists_from_tracks(payload: dict[str, Any]) -> list[str]:
 
 
 async def fetch_playlist_artists(playlist_id: str) -> list[str]:
-    """Hit Spotify's `/v1/playlists/{id}` and return up to MAX_ARTISTS
+    """Hit Spotify's `/v1/playlists/{id}/items` and return up to MAX_ARTISTS
     unique artist names.
 
     Returns an empty list on:
@@ -131,18 +131,18 @@ async def fetch_playlist_artists(playlist_id: str) -> list[str]:
     }
     try:
         async with AsyncSession(
-            timeout=15.0, headers=headers, impersonate=IMPERSONATE
+            timeout=12.0, headers=headers
         ) as http:
             token = await _spotify_token(http)
             if not token:
                 logger.warning("Spotify credentials unset — cannot fetch playlist")
                 return []
-            # `fields` trims the response to just what we need. Without it
-            # Spotify returns track metadata that easily pushes responses
-            # over 200KB on long playlists.
+            # App-only requests have no user country. Use the US catalog.
+            # Read the items page directly and accept both Spotify item shapes.
             resp = await http.get(
-                f"{SPOTIFY_API_BASE}/playlists/{playlist_id}",
-                params={"fields": "tracks.items(track(artists(name)))"},
+                f"{SPOTIFY_API_BASE}/playlists/{playlist_id}/items",
+                params={"market": "US", "limit": 100,
+                        "fields": "items(item(artists(name)),track(artists(name)))"},
                 headers={"Authorization": f"Bearer {token}"},
                 allow_redirects=True,
             )
@@ -160,4 +160,4 @@ async def fetch_playlist_artists(playlist_id: str) -> list[str]:
         logger.warning("Spotify playlist fetch %s raised: %s", playlist_id, e)
         return []
 
-    return extract_artists_from_tracks(data.get("tracks") or {})
+    return extract_artists_from_tracks(data)
